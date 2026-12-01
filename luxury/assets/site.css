@@ -442,3 +442,6 @@ body { background: var(--ivory); }
 .snd.is-off .w { display: none; }
 .snd.is-off .x { display: inline; }
 .snd { --snd-bg: rgba(250,246,242,.75); --snd-line: rgba(0,0,0,.18); }
+/* fade photos in */
+.ph__fig img { opacity: 0; transition: opacity .45s ease; }
+.ph__fig img.is-loaded { opacity: 1; }

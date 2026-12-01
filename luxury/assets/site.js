@@ -82,7 +82,23 @@
   };
   var L, W = 0, H = 0, at = 0, busy = false, dpr = Math.min(window.devicePixelRatio || 1, 2);
   var parts = $$('[data-k]', track);
-  var size = function (px) { return px * dpr > 2000 ? 3200 : px * dpr > 1100 ? 2400 : px * dpr > 620 ? 1100 : 620; };
+  var size = function (px) { var q = px * dpr; return q > 2400 ? 3200 : q > 1600 ? 2400 : q > 1100 ? 1600 : q > 620 ? 1100 : 620; };
+  /* load a photo in the background, then swap it in (never shows a half-drawn photo; a sharper one replaces a softer one) */
+  function setImg(im, n, w) {
+    if (w <= +(im.getAttribute('data-w') || 0)) return im.ready || Promise.resolve();
+    im.setAttribute('data-w', w);
+    var src = 'assets/img/cut/' + n + '-' + w + '.webp?v=4', pre = new Image();
+    var p = new Promise(function (res) {
+      pre.onload = function () {
+        var show = function () { if (w > +(im.getAttribute('data-shown') || 0)) { im.src = src; im.setAttribute('data-shown', w); im.classList.add('is-loaded'); var t = im.parentNode.tag; if (t && L) t.classList.toggle('is-in', tagOn(im.parentNode)); } res(); };
+        pre.decode ? pre.decode().then(show, show) : show();
+      };
+      pre.onerror = function () { res(); };
+    });
+    pre.src = src;
+    if (!im.ready) im.ready = p;
+    return p;
+  }
   var byN = function (n) { return DRESSES.filter(function (x) { return x.n === n; })[0]; };
 
   /* little name tags that ride on each dress and open WhatsApp for it */
@@ -93,6 +109,12 @@
     var fig = a.parentNode; fig.tag = a; track.appendChild(a);   // tags sit above every dress
   });
 
+  /* a tag shows only while its dress is on screen at this stop and its photo is in */
+  function tagOn(el) {
+    var c = L[el.getAttribute('data-k')]; if (!c || !c.h) return false;
+    var lx = c.x + L.P[c.s] * c.z - L.P[at] * c.z;
+    return c.s === at && lx > 0.04 && lx < 0.96 && el.firstElementChild.hasAttribute('data-shown');
+  }
   function place(instant) {
     W = hero.clientWidth; H = hero.clientHeight;
     L = W / H < 1.1 ? TALL : WIDE;
@@ -106,15 +128,14 @@
       if (c.h) {
         var ph = c.h * H, pw = ph * ASPECT[c.n], im = el.firstElementChild, tag = el.tag, tall = L === TALL;
         el.style.height = ph + 'px'; el.style.width = pw + 'px'; el.style.top = (c.top * H) + 'px';
-        var want = size(ph), have = +(im.getAttribute('data-w') || 0);
-        if (want > have && (c.s === at || have)) { im.src = 'assets/img/cut/' + c.n + '-' + want + '.webp?v=4'; im.setAttribute('data-w', want); }
+        if (c.s === at && im.hasAttribute('data-shown')) setImg(im, c.n, size(ph));
         var up = tall || c.tag === 'top', tx = up ? x : x - pw / 2 + c.tag[0] * pw, ty = up ? c.top * H - 10 : c.top * H + c.tag[1] * ph;
         tag.classList.toggle('is-top', up && !tall);
         tag.hidden = false;
         tag.style.transform = 'translate3d(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px,0)';
         tag.classList.toggle('to-left', !up && c.tag[0] < 0.5);
         var lx = x / W;                                      // tag only while its dress is in view
-        tag.classList.toggle('is-in', c.s === at && lx > 0.04 && lx < 0.96);
+        tag.classList.toggle('is-in', tagOn(el));
       }
       el.style.transform = 'translate3d(' + x.toFixed(1) + 'px,0,0) translateX(-50%)';
       if (el.hasAttribute('data-stop')) el.classList.toggle('is-on', +el.getAttribute('data-stop') === at);
@@ -155,6 +176,9 @@
     if (busy || i === at) return; busy = true; setTimeout(function () { busy = false; }, 700);
     at = i; place(false); setWord(STOPS[at].word, true); info(); tick();
   }
+  function stopReady(s) {
+    return parts.every(function (el) { var c = L[el.getAttribute('data-k')]; return !c || !c.h || c.s !== s || el.firstElementChild.hasAttribute('data-shown'); });
+  }
   function step(dir) { go((at + dir + STOPS.length) % STOPS.length); }
 
   /* moves by itself every 5 s; waits while you point at it, touch it, or it is off screen */
@@ -165,7 +189,10 @@
     hero.classList.remove('is-timing'); void hero.offsetWidth;
     if (reduce || !seen || held || document.hidden) return;
     hero.classList.add('is-timing');
-    timer = setTimeout(function () { step(1); }, AUTO);
+    timer = setTimeout(function wait() {
+      var nx = (at + 1) % STOPS.length;
+      if (stopReady(nx)) step(1); else timer = setTimeout(wait, 250);
+    }, AUTO);
   }
   document.addEventListener('visibilitychange', tick);
 
@@ -176,17 +203,17 @@
   $$('[data-ph-order]').forEach(function (a) { a.href = wa(orderMsg(byN(+a.getAttribute('data-ph-order')))); });
 
   setWord(STOPS[0].word, false); info(); place(true);
-  var figs = parts.filter(function (el) { var c = L[el.getAttribute('data-k')]; return c && c.h && c.s === 0; }).map(function (el) { return el.firstElementChild; });
   $$('.l', wordEl).forEach(function (l) { l.classList.add('pre'); });
   var ready = function () { hero.classList.add('is-ready'); $$('.l', wordEl).forEach(function (l) { l.classList.remove('pre'); }); };
   var fail = setTimeout(ready, 2500);
-  Promise.all(figs.map(function (im) { return im.decode ? im.decode().catch(function () {}) : null; })).then(function () { clearTimeout(fail); ready(); });
+  /* first: a small copy of the first view (about 40 KB each), then its sharp copy, then the other stops in order */
+  var inView = function (s) { return parts.filter(function (el) { var c = L[el.getAttribute('data-k')]; return c && c.h && c.s === s; }); };
+  var load = function (els, sharp) { return Promise.all(els.map(function (el) { var c = L[el.getAttribute('data-k')]; return setImg(el.firstElementChild, c.n, sharp ? size(c.h * H) : 620); })); };
+  load(inView(0), false).then(function () { clearTimeout(fail); ready(); return load(inView(0), true); })
+    .then(function () { return load(inView(1), false); }).then(function () { return load(inView(2), false); })
+    .then(function () { return load(inView(1), true); }).then(function () { return load(inView(2), true); });
   watch(hero, function () { seen = true; if (!hero.classList.contains('is-ready')) ready(); tick(); }, function () { seen = false; tick(); hero.classList.remove('is-ready'); $$('.l', wordEl).forEach(function (l) { l.classList.add('pre'); }); }, '0px');
   var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { place(true); }, 120); });
-  /* load the other stops once the first view is up */
-  setTimeout(function () {
-    parts.forEach(function (el) { var c = L[el.getAttribute('data-k')], im = el.firstElementChild; if (c && c.h && !im.getAttribute('data-w')) { var w = size(c.h * H); im.src = 'assets/img/cut/' + c.n + '-' + w + '.webp?v=4'; im.setAttribute('data-w', w); } });
-  }, 1200);
 
   /* ---------- reveals ---------- */
   $$('.why__list, .how__list').forEach(function (l) { $$('[data-rv]', l).forEach(function (el, i) { el.style.setProperty('--d', (i * 0.12) + 's'); }); });

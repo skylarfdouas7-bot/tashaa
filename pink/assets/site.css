@@ -363,3 +363,6 @@ a, button { -webkit-tap-highlight-color: transparent; }
 .snd.is-off .w { display: none; }
 .snd.is-off .x { display: inline; }
 .snd { --snd-bg: rgba(255,255,255,.7); }
+/* fade photos in */
+.ph__fig img { opacity: 0; transition: opacity .45s ease; }
+.ph__fig img.is-loaded { opacity: 1; }
