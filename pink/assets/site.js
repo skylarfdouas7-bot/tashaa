@@ -117,6 +117,9 @@
   }
   function place(instant) {
     W = hero.clientWidth; H = hero.clientHeight;
+    /* on phones and tall screens no model may run under the bottom bar: her feet stay in view */
+    var hr = hero.getBoundingClientRect(), barEl = $('[data-ph-box]'), floor = Infinity;
+    if (W / H < 1.1 && barEl) floor = Math.min(barEl.getBoundingClientRect().top, $('[data-hero-next]').getBoundingClientRect().top) - hr.top - 14;
     L = W / H < 1.1 ? TALL : WIDE;
     hero.classList.toggle('is-tall', L === TALL);
     if (instant) hero.classList.add('is-still');
@@ -126,7 +129,7 @@
       var home = c.x + L.P[c.s] * c.z;                       // spot on the row
       var x = (home - L.P[at] * c.z) * W;                    // where it shows now
       if (c.h) {
-        var ph = c.h * H, pw = ph * ASPECT[c.n], im = el.firstElementChild, tag = el.tag, tall = L === TALL;
+        var ph = Math.min(c.h * H, floor - c.top * H), pw = ph * ASPECT[c.n], im = el.firstElementChild, tag = el.tag, tall = L === TALL;
         el.style.height = ph + 'px'; el.style.width = pw + 'px'; el.style.top = (c.top * H) + 'px';
         if (c.s === at && im.hasAttribute('data-shown')) setImg(im, c.n, size(ph));
         var up = tall || c.tag === 'top', tx = up ? x : x - pw / 2 + c.tag[0] * pw, ty = up ? c.top * H - 10 : c.top * H + c.tag[1] * ph;
@@ -214,6 +217,8 @@
     .then(function () { return load(inView(1), true); }).then(function () { return load(inView(2), true); });
   watch(hero, function () { seen = true; if (!hero.classList.contains('is-ready')) ready(); tick(); }, function () { seen = false; tick(); hero.classList.remove('is-ready'); $$('.l', wordEl).forEach(function (l) { l.classList.add('pre'); }); }, '0px');
   var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { place(true); }, 120); });
+  /* the bottom bar grows when a long name wraps or the font arrives: re-fit the models above it */
+  if (window.ResizeObserver) { var bh = 0; new ResizeObserver(function (es) { var nh = Math.round(es[0].contentRect.height); if (nh !== bh) { var first = !bh; bh = nh; place(first); } }).observe($('[data-ph-box]')); }
 
   /* ---------- reveals ---------- */
   $$('.why__list, .how__list').forEach(function (l) { $$('[data-rv]', l).forEach(function (el, i) { el.style.setProperty('--d', (i * 0.12) + 's'); }); });
