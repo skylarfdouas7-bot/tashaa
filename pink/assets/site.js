@@ -7,15 +7,15 @@
   var wa = function (msg) { return 'https://wa.me/' + WA + '?text=' + encodeURIComponent(msg); };
   var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   var big = (window.devicePixelRatio || 1) * Math.max(innerHeight, 600) > 1200 ? 1100 : 620;
-  var cut = function (n) { return 'assets/img/cut/' + n + '-' + big + '.webp'; };
+  var cut = function (n) { return 'assets/img/cut/' + n + '-' + big + '.webp?v=4'; };
 
   var TYPE = { Mini: 'Mini frock', Kaftan: 'Kaftan', Maxi: 'Maxi dress' };
   var DRESSES = [
     { n: 75, back: 74, name: 'Bathik Mini Frock', type: 'Mini', price: 'Rs 1,200', word: 'Bathik' },
     { n: 78, name: 'Sunset Kaftan', type: 'Kaftan', word: 'Sunset' },
-    { n: 76, name: 'Amber Kaftan', type: 'Kaftan', k: 1.05 },
+    { n: 76, name: 'Amber Kaftan', type: 'Kaftan' },
     { n: 77, name: 'Wine Kaftan', type: 'Kaftan' },
-    { n: 79, name: 'Navy Kaftan', type: 'Kaftan', k: 1.05 },
+    { n: 79, name: 'Navy Kaftan', type: 'Kaftan' },
     { n: 80, name: 'Plum Maxi', type: 'Maxi', word: 'Plum' },
     { n: 83, name: 'Pink Maxi', type: 'Maxi' },
     { n: 81, name: 'Sunset Maxi', type: 'Maxi', k: 1.02 },
@@ -33,7 +33,7 @@
     el.addEventListener('pointerup', function (e) {
       if (x0 === null) return;
       var dx = e.clientX - x0, dy = e.clientY - y0; x0 = null;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) fn(dx < 0 ? 1 : -1);
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { if (window.tashaaSfx) window.tashaaSfx('pan'); fn(dx < 0 ? 1 : -1); }
     });
     el.addEventListener('pointercancel', function () { x0 = null; });
   }
@@ -45,84 +45,148 @@
     }, { rootMargin: margin || '0px 0px -8% 0px' }).observe(el);
   }
 
-  /* ---------- 1. HERO ---------- */
-  var hero = $('[data-hero]');
-  var FEAT = [DRESSES[0], DRESSES[1], DRESSES[5]];
-  var hi = 0, view = 'front', busy = false;
-  var wordEl = $('[data-hero-word]'), models = $('[data-hero-models]'), views = $('[data-hero-views]');
-  var orderBtn = $('[data-hero-order]');
+  /* ---------- 1. HERO (Percival-style film strip) ----------
+     Every piece sits on one long row. A "stop" pans the row left; each piece moves by
+     stop * depth (z), so close shots slide faster than far ones: that is the depth.
+     x = where the piece's centre sits on screen at its own stop (share of width),
+     top / h = share of the hero height. No dress is cut at the sides, and none is shown
+     much bigger than its photo, so they stay sharp. */
+  var hero = $('[data-ph]'), track = $('[data-ph-track]'), wordEl = $('[data-hero-word]'), wordWrap = $('[data-ph-wordwrap]'), rail = $('[data-ph-rail]');
+  var STOPS = [
+    { d: DRESSES[0], word: 'Bathik' },
+    { d: DRESSES[5], word: 'Plum' },
+    { d: DRESSES[3], word: 'Wine' }
+  ];
+  var ASPECT = { 74: .340, 75: .416, 76: .346, 77: .348, 78: .426, 79: .399, 80: .318, 81: .319, 82: .439, 83: .302 };
+  var WIDE = {
+    P: [0, 0.36, 1.05],
+    A: { n: 75, s: 0, x: 0.21, top: 0.15, h: 1.45, z: 1.15, tag: [0.9, 0.04] },
+    B: { n: 78, s: 0, x: 0.50, top: 0.27, h: 0.6, z: 1.0, tag: [0.92, 0.16] },
+    C: { n: 80, s: 0, x: 0.80, top: 0.03, h: 1.75, z: 1.4, tag: [0.04, 0.36] },
+    T1: { s: 1, x: 0.66, z: 1.15 },
+    D: { n: 76, s: 1, x: 0.90, top: 0.24, h: 0.64, z: 1.05, tag: 'top' },
+    E: { n: 77, s: 2, x: 0.42, top: 0.15, h: 1.45, z: 1.15, tag: 'top' },
+    T2: { s: 2, x: 0.71, z: 1.15 },
+    F: { n: 79, s: 2, x: 0.92, top: 0.25, h: 0.58, z: 1.0, tag: 'top' }
+  };
+  var TALL = {
+    P: [0, 1.05, 2.1],
+    A: { n: 75, s: 0, x: 0.36, top: 0.27, h: 0.64, z: 1.15, tag: [0.5, -0.02] },
+    B: { n: 78, s: 0, x: 0.80, top: 0.44, h: 0.38, z: 1.0, tag: [0.5, -0.02] },
+    C: { n: 80, s: 1, x: 0.27, top: 0.2, h: 0.75, z: 1.4, tag: [0.5, -0.02] },
+    T1: { s: 1, x: 0.76, z: 1.15 },
+    D: { n: 76, s: 2, x: 0.22, top: 0.38, h: 0.44, z: 1.0, tag: [0.5, -0.02] },
+    E: null,
+    T2: { s: 2, x: 0.7, z: 1.15 },
+    F: null
+  };
+  var L, W = 0, H = 0, at = 0, busy = false, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var parts = $$('[data-k]', track);
+  var size = function (px) { return px * dpr > 2000 ? 3200 : px * dpr > 1100 ? 2400 : px * dpr > 620 ? 1100 : 620; };
+  var byN = function (n) { return DRESSES.filter(function (x) { return x.n === n; })[0]; };
 
-  function fitWord() {
-    var max = innerWidth >= 900 ? innerWidth * 0.8 : innerWidth * 0.94;
-    var cap = innerWidth >= 900 ? Math.min(innerWidth * 0.2, innerHeight * 0.34) : innerWidth * 0.3;
-    wordEl.style.setProperty('--wsize', cap + 'px');
-    var w = 0; $$('.l', wordEl).forEach(function (l) { w += l.offsetWidth; });
-    if (w > max) wordEl.style.setProperty('--wsize', (cap * max / w) + 'px');
+  /* little name tags that ride on each dress and open WhatsApp for it */
+  $$('[data-tag]', track).forEach(function (a) {
+    var d = byN(+a.getAttribute('data-tag')), i = DRESSES.indexOf(d) + 1;
+    a.innerHTML = '<span class="ph__tagn">No. 0' + i + '</span><span class="ph__tagname">' + d.name + '</span><span class="ph__tagsub">' + TYPE[d.type] + ' · S M L' + (d.price ? ' · ' + d.price : '') + '</span>';
+    a.href = wa(orderMsg(d)); a.setAttribute('aria-label', 'Order the ' + d.name + ' on WhatsApp');
+    var fig = a.parentNode; fig.tag = a; track.appendChild(a);   // tags sit above every dress
+  });
+
+  function place(instant) {
+    W = hero.clientWidth; H = hero.clientHeight;
+    L = W / H < 1.1 ? TALL : WIDE;
+    hero.classList.toggle('is-tall', L === TALL);
+    if (instant) hero.classList.add('is-still');
+    parts.forEach(function (el) {
+      var c = L[el.getAttribute('data-k')];
+      el.hidden = !c; if (el.tag) el.tag.hidden = !c; if (!c) return;
+      var home = c.x + L.P[c.s] * c.z;                       // spot on the row
+      var x = (home - L.P[at] * c.z) * W;                    // where it shows now
+      if (c.h) {
+        var ph = c.h * H, pw = ph * ASPECT[c.n], im = el.firstElementChild, tag = el.tag, tall = L === TALL;
+        el.style.height = ph + 'px'; el.style.width = pw + 'px'; el.style.top = (c.top * H) + 'px';
+        var want = size(ph), have = +(im.getAttribute('data-w') || 0);
+        if (want > have && (c.s === at || have)) { im.src = 'assets/img/cut/' + c.n + '-' + want + '.webp?v=4'; im.setAttribute('data-w', want); }
+        var up = tall || c.tag === 'top', tx = up ? x : x - pw / 2 + c.tag[0] * pw, ty = up ? c.top * H - 10 : c.top * H + c.tag[1] * ph;
+        tag.classList.toggle('is-top', up && !tall);
+        tag.hidden = false;
+        tag.style.transform = 'translate3d(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px,0)';
+        tag.classList.toggle('to-left', !up && c.tag[0] < 0.5);
+        var lx = x / W;                                      // tag only while its dress is in view
+        tag.classList.toggle('is-in', c.s === at && lx > 0.04 && lx < 0.96);
+      }
+      el.style.transform = 'translate3d(' + x.toFixed(1) + 'px,0,0) translateX(-50%)';
+      if (el.hasAttribute('data-stop')) el.classList.toggle('is-on', +el.getAttribute('data-stop') === at);
+    });
+    wordWrap.style.transform = 'translate3d(' + (-L.P[at] * 0.22 * W).toFixed(1) + 'px,0,0)';
+    if (instant) { void track.offsetWidth; hero.classList.remove('is-still'); }
   }
+
+  /* big faint word: letters drop out and rise in */
   function setWord(txt, animate) {
     var build = function () {
       wordEl.innerHTML = '';
       txt.split('').forEach(function (ch, i) {
         var s = document.createElement('span'); s.className = 'l' + (animate ? ' pre' : ''); s.style.setProperty('--i', i); s.textContent = ch; wordEl.appendChild(s);
       });
-      fitWord();
       if (animate) { void wordEl.offsetWidth; $$('.l', wordEl).forEach(function (l) { l.classList.remove('pre'); }); }
     };
     var old = $$('.l', wordEl);
-    if (animate && old.length && !reduce) { old.forEach(function (l) { l.classList.add('out'); }); setTimeout(build, 380); }
+    if (animate && old.length && !reduce) { old.forEach(function (l) { l.classList.add('out'); }); setTimeout(build, 360); }
     else build();
   }
-  function replayWord() {
-    var ls = $$('.l', wordEl); ls.forEach(function (l) { l.classList.add('pre'); });
-    void wordEl.offsetWidth; ls.forEach(function (l) { l.classList.remove('pre'); });
+  function info() {
+    var d = STOPS[at].d, i = DRESSES.indexOf(d) + 1;
+    $('[data-ph-n]').textContent = '0' + (at + 1);
+    $('[data-ph-name]').textContent = d.name;
+    $('[data-ph-price]').textContent = d.price || 'Ask for price';
+    $('[data-ph-bar]').style.transform = 'scaleX(' + ((at + 1) / STOPS.length) + ')';
+    var box = $('[data-ph-box]'); box.href = wa(orderMsg(d)); box.setAttribute('aria-label', 'Order the ' + d.name + ' on WhatsApp');
+    rail.classList.remove('is-in'); clearTimeout(info.t);
+    info.t = setTimeout(function () {
+      rail.textContent = 'No. 0' + i + '  —  ' + d.name + '  —  ' + TYPE[d.type] + '  —  Sizes S · M · L  —  Cash on delivery  —  Islandwide';
+      if (rail.scrollHeight > rail.clientHeight + 2) rail.textContent = 'No. 0' + i + '  —  ' + d.name + '  —  Sizes S · M · L  —  Cash on delivery';
+      if (rail.scrollHeight > rail.clientHeight + 2) rail.textContent = 'No. 0' + i + '  —  ' + d.name;
+      rail.classList.add('is-in');
+    }, 350);
   }
-  function showModel(src, alt, dir, k) {
-    var old = $('.hero__model.is-on', models);
-    var im = new Image(); im.className = 'hero__model'; im.alt = alt; im.decoding = 'async';
-    im.style.setProperty('--dx', (dir * 60) + 'px'); im.style.height = ((k || 1) * 100) + '%'; im.src = src;
-    var go = function () {
-      models.appendChild(im); void im.offsetWidth; im.classList.add('is-on');
-      if (old) { old.style.setProperty('--dx', (dir * 60) + 'px'); old.classList.remove('is-on'); old.classList.add('is-off'); setTimeout(function () { old.remove(); }, 900); }
-    };
-    (im.decode ? im.decode() : Promise.resolve()).then(go, go);
+  function go(i) {
+    if (busy || i === at) return; busy = true; setTimeout(function () { busy = false; }, 700);
+    at = i; place(false); setWord(STOPS[at].word, true); info(); tick();
   }
-  function heroInfo() {
-    var d = FEAT[hi];
-    $('[data-hero-n]').textContent = '0' + (hi + 1);
-    $('[data-hero-type]').textContent = TYPE[d.type];
-    $('[data-hero-name]').textContent = d.name;
-    $('[data-hero-price]').textContent = d.price || 'Ask for price';
-    orderBtn.href = wa(orderMsg(d));
-    views.classList.toggle('is-hidden', !d.back);
-    $$('button', views).forEach(function (b) { b.classList.toggle('is-on', b.getAttribute('data-view') === view); });
-    $$('[data-go]').forEach(function (b) { b.classList.toggle('is-on', +b.getAttribute('data-go') === hi); });
+  function step(dir) { go((at + dir + STOPS.length) % STOPS.length); }
+
+  /* moves by itself every 5 s; waits while you point at it, touch it, or it is off screen */
+  var AUTO = 5000, timer = 0, seen = false, held = false;
+  function tick() {
+    clearTimeout(timer);
+    hero.style.setProperty('--auto', AUTO + 'ms');
+    hero.classList.remove('is-timing'); void hero.offsetWidth;
+    if (reduce || !seen || held || document.hidden) return;
+    hero.classList.add('is-timing');
+    timer = setTimeout(function () { step(1); }, AUTO);
   }
-  function heroTo(i, dir) {
-    if (busy || i === hi) return; busy = true; setTimeout(function () { busy = false; }, 520);
-    hi = i; view = 'front';
-    var d = FEAT[hi];
-    showModel(cut(d.n), 'Model wearing the ' + d.name.toLowerCase(), dir, d.k);
-    setWord(d.word, true); heroInfo();
-  }
-  function heroGo(dir) { heroTo((hi + dir + FEAT.length) % FEAT.length, dir); }
-  $('[data-hero-index]').addEventListener('click', function (e) { var b = e.target.closest('[data-go]'); if (b) { var i = +b.getAttribute('data-go'); heroTo(i, i > hi ? 1 : -1); } });
-  $('[data-hero-next]').addEventListener('click', function () { heroGo(1); });
-  $('[data-hero-prev]').addEventListener('click', function () { heroGo(-1); });
-  swipe($('[data-hero-stage]'), heroGo);
-  views.addEventListener('click', function (e) {
-    var b = e.target.closest('[data-view]'); if (!b) return;
-    var v = b.getAttribute('data-view'), d = FEAT[hi]; if (v === view || !d.back) return;
-    view = v; heroInfo();
-    showModel(cut(v === 'back' ? d.back : d.n), 'Model wearing the ' + d.name.toLowerCase() + ', ' + v + ' view', v === 'back' ? 1 : -1);
-  });
-  var first = $('.hero__model', models); first.src = cut(75);
-  setWord(FEAT[0].word, false); heroInfo();
+  document.addEventListener('visibilitychange', tick);
+
+  $('[data-hero-next]').addEventListener('click', function () { step(1); });
+  $('[data-hero-prev]').addEventListener('click', function () { step(-1); });
+  swipe(hero, step);
+  hero.addEventListener('keydown', function (e) { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
+  $$('[data-ph-order]').forEach(function (a) { a.href = wa(orderMsg(byN(+a.getAttribute('data-ph-order')))); });
+
+  setWord(STOPS[0].word, false); info(); place(true);
+  var figs = parts.filter(function (el) { var c = L[el.getAttribute('data-k')]; return c && c.h && c.s === 0; }).map(function (el) { return el.firstElementChild; });
   $$('.l', wordEl).forEach(function (l) { l.classList.add('pre'); });
-  var ready = function () { wordEl.classList.add('intro'); hero.classList.add('is-ready'); replayWord(); clearTimeout(ready.t); ready.t = setTimeout(function () { wordEl.classList.remove('intro'); }, 2400); };
-  (first.decode ? first.decode() : Promise.resolve()).then(ready, ready);
-  watch(hero, function () { if (!hero.classList.contains('is-ready')) ready(); }, function () { hero.classList.remove('is-ready'); }, '0px');
-  addEventListener('resize', function () { fitWord(); });
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitWord);
+  var ready = function () { hero.classList.add('is-ready'); $$('.l', wordEl).forEach(function (l) { l.classList.remove('pre'); }); };
+  var fail = setTimeout(ready, 2500);
+  Promise.all(figs.map(function (im) { return im.decode ? im.decode().catch(function () {}) : null; })).then(function () { clearTimeout(fail); ready(); });
+  watch(hero, function () { seen = true; if (!hero.classList.contains('is-ready')) ready(); tick(); }, function () { seen = false; tick(); hero.classList.remove('is-ready'); $$('.l', wordEl).forEach(function (l) { l.classList.add('pre'); }); }, '0px');
+  var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { place(true); }, 120); });
+  /* load the other stops once the first view is up */
+  setTimeout(function () {
+    parts.forEach(function (el) { var c = L[el.getAttribute('data-k')], im = el.firstElementChild; if (c && c.h && !im.getAttribute('data-w')) { var w = size(c.h * H); im.src = 'assets/img/cut/' + c.n + '-' + w + '.webp?v=4'; im.setAttribute('data-w', w); } });
+  }, 1200);
 
   /* ---------- reveals ---------- */
   $$('.why__list, .how__list').forEach(function (l) { $$('[data-rv]', l).forEach(function (el, i) { el.style.setProperty('--d', (i * 0.12) + 's'); }); });
@@ -133,7 +197,7 @@
   var filter = 'All', list = DRESSES.slice(), ri = 0, shown = false;
   DRESSES.forEach(function (d, k) {
     var m = document.createElement('div'); m.className = 'rm'; m.setAttribute('aria-hidden', 'true'); if (d.k) m.style.height = (d.k * 100) + '%';
-    m.innerHTML = '<img class="soft" src="assets/img/blur/' + d.n + '.webp" alt="" decoding="async" loading="lazy"><img class="sharp" src="' + cut(d.n) + '" alt="" decoding="async" loading="lazy">';
+    m.innerHTML = '<img class="soft" src="assets/img/blur/' + d.n + '.webp?v=4" alt="" decoding="async" loading="lazy"><img class="sharp" src="' + cut(d.n) + '" alt="" decoding="async" loading="lazy">';
     m.addEventListener('click', function () { var j = list.indexOf(d); if (j > -1 && j !== ri) { ri = j; update(); } });
     box.appendChild(m); d.el = m;
   });
@@ -173,7 +237,7 @@
     });
   }
   function update() {
-    layout(); card();
+    layout(); card(); if (typeof runTick === 'function') runTick();
     $$('.th', thumbs).forEach(function (b, j) { b.classList.toggle('is-on', j === ri); });
     var on = $$('.th', thumbs)[ri];
     if (on) thumbs.scrollTo({ left: on.offsetLeft - (thumbs.clientWidth - on.offsetWidth) / 2, behavior: reduce ? 'auto' : 'smooth' });
@@ -188,7 +252,14 @@
   });
   swipe(stage, function (dir) { if (list.length > 1) { ri = (ri + dir + list.length) % list.length; update(); } });
   drawThumbs(); card(); update();
-  watch(stage, function () { if (!shown) { shown = true; layout(); } }, function () { shown = false; layout(); }, '0px 0px -15% 0px');
+  var runT = 0, RUN_AUTO = 3500;
+  function runTick() {
+    clearTimeout(runT);
+    if (reduce || !shown || document.hidden || list.length < 2) return;
+    runT = setTimeout(function () { ri = (ri + 1) % list.length; update(); }, RUN_AUTO);
+  }
+  watch(stage, function () { if (!shown) { shown = true; layout(); } runTick(); }, function () { shown = false; layout(); runTick(); }, '0px 0px -15% 0px');
+  document.addEventListener('visibilitychange', runTick);
   addEventListener('resize', layout);
 
   /* ---------- fabric close-up ---------- */
@@ -200,7 +271,7 @@
     $('[data-zoom-hint]').textContent = fine ? 'Move your mouse to look closer' : 'Drag to look closer';
     zimg.alt = 'Close-up of the ' + d.name.toLowerCase();
     var centre = function () { pane.scrollLeft = (pane.scrollWidth - pane.clientWidth) / 2; pane.scrollTop = (pane.scrollHeight - pane.clientHeight) * 0.3; };
-    zimg.onload = centre; zimg.src = 'assets/img/zoom/' + n + '.webp?v=2';
+    zimg.onload = centre; zimg.src = 'assets/img/zoom/' + n + '.webp?v=4';
     zoom.hidden = false; document.documentElement.style.overflow = 'hidden';
     void zoom.offsetWidth; zoom.classList.add('is-open'); if (zimg.complete) centre();
     $('[data-zoom-close]').focus();
@@ -217,9 +288,51 @@
     pane.scrollLeft = (pane.scrollWidth - pane.clientWidth) * (e.clientX - r.left) / r.width;
     pane.scrollTop = (pane.scrollHeight - pane.clientHeight) * (e.clientY - r.top) / r.height;
   });
-  $('[data-zoom-hero]').addEventListener('click', function () { var d = FEAT[hi]; openZoom(d, view === 'back' && d.back ? d.back : d.n); });
+  $$('[data-ph-zoom]').forEach(function (b) { b.addEventListener('click', function () { var n = +b.getAttribute('data-ph-zoom'); openZoom(DRESSES.filter(function (x) { return x.n === n; })[0], n); }); });
   $('[data-zoom-run]').addEventListener('click', function () { var d = list[ri]; openZoom(d, d.n); });
 
-  /* warm the hero's other dresses once the page is idle */
-  setTimeout(function () { [78, 80, 74].forEach(function (n) { var i = new Image(); i.src = cut(n); }); }, 1500);
+
+  /* ---------- sound: soft, made in code (no files). Only after the visitor taps, never on auto-moves.
+     Speaker button in the header turns it off; the choice is remembered on that phone. ---------- */
+  var AC = window.AudioContext || window.webkitAudioContext, ac = null, on = true;
+  try { on = localStorage.getItem('tashaa-sound') !== 'off'; } catch (e) {}
+  var sndBtn = $('[data-sound]');
+  function paintBtn() { if (!sndBtn) return; sndBtn.setAttribute('aria-pressed', on); sndBtn.setAttribute('aria-label', on ? 'Sound on. Tap to turn off' : 'Sound off. Tap to turn on'); sndBtn.classList.toggle('is-off', !on); }
+  paintBtn();
+  function ctx() { if (!AC) return null; if (!ac) ac = new AC(); if (ac.state === 'suspended') ac.resume(); return ac; }
+  function tone(c, f1, f2, t0, dur, vol, type) {
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = type || 'sine'; o.frequency.setValueAtTime(f1, t0); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  var noiseBuf = null;
+  function whoosh(c, t0, vol) {
+    if (!noiseBuf) { noiseBuf = c.createBuffer(1, c.sampleRate * 0.6, c.sampleRate); var d = noiseBuf.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    var s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = noiseBuf; f.type = 'bandpass'; f.Q.value = 0.9;
+    f.frequency.setValueAtTime(500, t0); f.frequency.exponentialRampToValueAtTime(2600, t0 + 0.42);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.16); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.5);
+    s.connect(f); f.connect(g); g.connect(c.destination); s.start(t0); s.stop(t0 + 0.55);
+  }
+  function sfx(kind) {
+    if (!on) return; var c = ctx(); if (!c) return; var t = c.currentTime + 0.01;
+    if (kind === 'pan') whoosh(c, t, 0.07);
+    else if (kind === 'tap') tone(c, 1250, 900, t, 0.07, 0.035);
+    else if (kind === 'open') { tone(c, 660, 990, t, 0.18, 0.03); }
+    else if (kind === 'order') { tone(c, 1318.5, 0, t, 0.5, 0.04); tone(c, 1975.5, 0, t + 0.09, 0.6, 0.03); }
+  }
+  window.tashaaSfx = sfx;
+  if (sndBtn) sndBtn.addEventListener('click', function () {
+    on = !on; try { localStorage.setItem('tashaa-sound', on ? 'on' : 'off'); } catch (e) {}
+    paintBtn(); if (on) sfx('tap');
+  });
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('a, button, .rm'); if (!t || t === sndBtn) return;
+    if (t.matches('[data-size], [data-hero-order], [data-ph-order], .ph__box, .ph__tag, .top__wa, .btn--wa')) sfx('order');
+    else if (t.matches('[data-hero-next], [data-hero-prev]')) sfx('pan');
+    else if (t.matches('.fab, [data-ph-zoom]')) sfx('open');
+    else sfx('tap');
+  }, true);
+
 })();
